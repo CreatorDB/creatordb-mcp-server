@@ -11,7 +11,8 @@ const filterSchema = z.object({
     .describe(
       'Field to filter on. Common across all platforms: displayName, uniqueId, country (ISO 3166-1 ' +
         'alpha-3, e.g. "USA"), mainLanguage (ISO 639-3, e.g. "eng"), hashtags, niches, ' +
-        'mainAudienceLocation, mainAudienceAge, mainAudienceGender, hasSponsors. ' +
+        'mainAudienceLocation, mainAudienceAge (e.g. "18-24"), mainAudienceGender, audienceMaleRatio / ' +
+        'audienceFemaleRatio, hasSponsors. Filtering is free: a search costs 1 credit whatever it filters on. ' +
         'Platform-specific count fields: YT uses totalSubscribers; IG/TT use totalFollowers. ' +
         'YT-only: isPodcast. `topics` exists on all three. Engagement fields exist on all three. `niches` and `topics` take ' +
         'taxonomy IDs (e.g. "id_canva_Education") from the `id` field of list_*_niches / ' +
@@ -28,8 +29,8 @@ const filterSchema = z.object({
   value: z
     .union([z.string(), z.number(), z.boolean(), z.array(z.string()).max(100)])
     .describe(
-      'Filter value — TYPE MUST MATCH THE FIELD. For numeric ops (>, <, = on count/rate fields) ' +
-        'send a number, NOT a numeric string ("1000000" → VALIDATION_ERROR; 1000000 → ok). ' +
+      'Filter value, typed to match the field. For numeric ops (>, <, = on count/rate fields) ' +
+        'send a number; a numeric string is rejected ("1000000" → VALIDATION_ERROR; 1000000 → ok). ' +
         'For string ops (= / in on country, language, displayName, hashtags, niches) send a ' +
         'string or string array. Boolean ops take true/false. Hashtag values match with or ' +
         'without a leading # and are case-insensitive. Ratio and percentile fields ' +
@@ -83,18 +84,17 @@ const searchBodySchema = {
     })
     .optional()
     .describe(
-      'OPTIONAL enrichment: add data from other endpoints to EACH result, billed per result ' +
-        'returned at that endpoint\'s fractional field prices (so cost scales with pageSize). Each ' +
-        'key is an endpoint name and takes that endpoint\'s `fields` shape: profile/performance/' +
-        'audience/contact take field-name arrays; content-detail takes per-item counts ' +
-        '(YouTube recentVideos/recentShorts, Instagram recentImages/recentReels, TikTok ' +
-        'recentVideos; 0.1 credit per item); sponsorship takes { sponsorList: n } (YouTube and ' +
-        'Instagram only); performance-history takes { pastDayRange: "90" }. An empty array or ' +
-        'object requests the full bundle at the endpoint\'s full price. Useful for checking fit ' +
-        'without a profile call per creator, e.g. { "profile": ["bio", "niches", "country", ' +
-        '"mainLanguage"], "content-detail": { "recentVideos": 3 } } = 0.7 credits per result. In search ' +
-        'results, long text is shortened (and very large pages trimmed further) to keep responses readable; ' +
-        'get_*_content_detail and get_*_profile return them in full.',
+      'Optional detail added to each result, charged per creator returned (so cost = page size x the fields ' +
+        'you pick). Prices per creator: profile fields 0.1 each (bio, niches, country, mainLanguage, hashtags); ' +
+        'content-detail 0.1 per post (YouTube recentVideos/recentShorts, Instagram recentImages/recentReels, ' +
+        'TikTok recentVideos); performance about 0.5 per block; audience 2-4 per block; sponsorship ' +
+        '{ sponsorList: n } 0.5 per brand (YouTube, Instagram); performance-history { pastDayRange: "90" } 3; ' +
+        'contact 15. An empty array or object requests the whole block at its full price. Filters are free, ' +
+        'so put a requirement in `filters` when a filter exists for it (audience age, country and gender, ' +
+        'engagement, growth, sponsors) and keep `fields` to what you need to read. A good scan is ' +
+        '{ "profile": ["bio", "niches", "country"], "content-detail": { "recentVideos": 3 } } at 0.6 per ' +
+        'creator; ask for performance, audience, sponsorship or contact only on a small page or through ' +
+        'vet_creators for the creators you keep. Long text is shortened in search results.',
     ),
 };
 
@@ -140,12 +140,11 @@ export function registerSearchTools(server: McpServer, apiKey: string) {
   // Natural Language Search
   server.tool(
     'search_creators_nls',
-    'ONLY when the user explicitly asks for natural-language search (NLS) by name. Not the default ' +
-      'way to find creators, and not a fallback when structured searches return few results: use ' +
-      'search_youtube, search_instagram and search_tiktok for every other creator request. Converts ' +
-      'one sentence into filters in a single pass and returns up to 20 creators without checking them ' +
-      'against the request, so results are often loose. Response includes `creatorList` and the ' +
-      '`platform` chosen. Credit cost is dynamic (token-based, typically 1–10 credits).',
+    'Natural-language search: converts one sentence into filters in a single pass and returns up to 20 ' +
+      'creators. For users who ask for natural-language search by name. For every other creator request, ' +
+      'including when a structured search returns few matches, use search_youtube, search_instagram and ' +
+      'search_tiktok: their filters are exact and you choose each one. Response includes `creatorList` and ' +
+      'the `platform` chosen. Credit cost is dynamic (token-based, typically 5-10 credits).',
     {
       description: z
         .string()
@@ -168,7 +167,7 @@ export function registerSearchTools(server: McpServer, apiKey: string) {
   server.tool(
     'search_youtube',
     'Search YouTube creators using structured filters. Costs 1 credit per 10 filters (max 10). ' +
-      'Use totalSubscribers (NOT totalFollowers) for count thresholds. YT-specific filterable ' +
+      'YouTube counts subscribers, so size thresholds use totalSubscribers. YT-specific filterable ' +
       'fields: `topics` (coarse ~490-theme taxonomy, IDs from list_youtube_topics), `niches` (granular; ' +
       'also on IG/TT but derived separately), `isPodcast` (boolean, `=` only, not sortable; AI-labelled ' +
       'podcast channels; unclassified channels match neither true nor false). Response: `creatorList`, `totalResults`, ' +
@@ -176,11 +175,12 @@ export function registerSearchTools(server: McpServer, apiKey: string) {
       'Results are sorted by totalSubscribers (descending) unless you pass your own `sortBy`.',
     searchBodySchema,
     async (params) => {
-      const resolved = await resolveTaxonomyFilters('youtube', params.filters, apiTaxonomyLoader(apiKey));
+      const search = params;
+      const resolved = await resolveTaxonomyFilters('youtube', search.filters, apiTaxonomyLoader(apiKey));
       if (!resolved.ok) return taxonomyIdError(resolved.message);
       const result = await callApi(apiKey, '/youtube/search', {
         method: 'POST',
-        body: withDefaultSort({ ...params, filters: resolved.filters }, 'totalSubscribers'),
+        body: withDefaultSort({ ...search, filters: resolved.filters }, 'totalSubscribers'),
       });
       const shortened = result.success && params.fields ? compactSearchEnrichment(result.data) : null;
       const formatted = formatToolResult(result);
@@ -193,17 +193,18 @@ export function registerSearchTools(server: McpServer, apiKey: string) {
   server.tool(
     'search_instagram',
     'Search Instagram creators using structured filters. Costs 1 credit per 10 filters (max 10). ' +
-      'Use totalFollowers (NOT totalSubscribers) for count thresholds. IG has `niches` and `topics` ' +
+      'Size thresholds use totalFollowers. IG has `niches` and `topics` ' +
       '(topic IDs from list_instagram_topics). Hashtag values match with or without a leading # and are ' +
       'case-insensitive. Response: `creatorList`, `totalResults`, `hasNextPage`, `nextOffset`. ' +
       'Results are sorted by totalFollowers (descending) unless you pass your own `sortBy`.',
     searchBodySchema,
     async (params) => {
-      const resolved = await resolveTaxonomyFilters('instagram', params.filters, apiTaxonomyLoader(apiKey));
+      const search = params;
+      const resolved = await resolveTaxonomyFilters('instagram', search.filters, apiTaxonomyLoader(apiKey));
       if (!resolved.ok) return taxonomyIdError(resolved.message);
       const result = await callApi(apiKey, '/instagram/search', {
         method: 'POST',
-        body: withDefaultSort({ ...params, filters: resolved.filters }, 'totalFollowers'),
+        body: withDefaultSort({ ...search, filters: resolved.filters }, 'totalFollowers'),
       });
       const shortened = result.success && params.fields ? compactSearchEnrichment(result.data) : null;
       const formatted = formatToolResult(result);
@@ -216,7 +217,7 @@ export function registerSearchTools(server: McpServer, apiKey: string) {
   server.tool(
     'search_tiktok',
     'Search TikTok creators using structured filters. Costs 1 credit per 10 filters (max 10). ' +
-      'Use totalFollowers (NOT totalSubscribers) for count thresholds. TT has `niches` and `topics` ' +
+      'Size thresholds use totalFollowers. TT has `niches` and `topics` ' +
       '(topic IDs from list_tiktok_topics). Hashtag values match with or without a leading # and are ' +
       'case-insensitive. Note: TikTok does not expose ' +
       'a per-brand sponsorship endpoint, so hasSponsors-style filtering is coarser than on YT/IG. ' +
@@ -224,11 +225,12 @@ export function registerSearchTools(server: McpServer, apiKey: string) {
       'Results are sorted by totalFollowers (descending) unless you pass your own `sortBy`.',
     searchBodySchema,
     async (params) => {
-      const resolved = await resolveTaxonomyFilters('tiktok', params.filters, apiTaxonomyLoader(apiKey));
+      const search = params;
+      const resolved = await resolveTaxonomyFilters('tiktok', search.filters, apiTaxonomyLoader(apiKey));
       if (!resolved.ok) return taxonomyIdError(resolved.message);
       const result = await callApi(apiKey, '/tiktok/search', {
         method: 'POST',
-        body: withDefaultSort({ ...params, filters: resolved.filters }, 'totalFollowers'),
+        body: withDefaultSort({ ...search, filters: resolved.filters }, 'totalFollowers'),
       });
       const shortened = result.success && params.fields ? compactSearchEnrichment(result.data) : null;
       const formatted = formatToolResult(result);

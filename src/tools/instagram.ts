@@ -4,7 +4,7 @@ import { callApi } from '../util/api-client.js';
 import { formatToolResult } from '../util/response.js';
 import { normalizeHandle } from '../util/handle.js';
 import { taxonomyParams, runTaxonomyTool } from '../util/taxonomy-tool.js';
-import { CONTENT_SEARCH_RULES, contentSearchParams } from './content-search.js';
+import { CONTENT_SEARCH_RULES, contentSearchParams, contentSearchBody } from './content-search.js';
 import { completeContentTopicFilters } from '../util/taxonomy-ids.js';
 
 const uniqueIdParam = {
@@ -163,14 +163,14 @@ export function registerInstagramTools(server: McpServer, apiKey: string) {
     'Get an Instagram creator\'s sponsored content grouped by brand. Returns `sponsorList: [{ ' +
       'brandName, brandId, brandIgIds, sponsoredImages, sponsoredReels, ' +
       'sponsoredImagesPerformance, sponsoredReelsPerformance }]` — note images and reels are ' +
-      'SEPARATE arrays here, unlike YouTube\'s single sponsoredVideos. Each item carries ' +
-      'per-item engagement (same shape as content-detail). DEPTH: unlike YouTube there is no ' +
+      'separate arrays here, unlike YouTube\'s single sponsoredVideos. Each item carries ' +
+      'per-item engagement (same shape as content-detail). Depth: unlike YouTube there is no ' +
       'dedicated sponsored-content store — sponsored items are filtered out of the recent ' +
       'posts/reels window, so depth is shallower and bounded by that window, not by a fixed ' +
-      'sponsored-item cap. Do NOT assume YouTube\'s 60. An entry may carry an empty brandId/' +
+      'sponsored-item cap; YouTube\'s 60 does not apply here. An entry may carry an empty brandId/' +
       'brandName with brandIgIds populated: that is a sponsor detected from the tagged IG ' +
-      'handle but not present in the brand index. An empty sponsorList is NOT proof the ' +
-      'creator has no sponsors. Costs 5 credits.',
+      'handle but not present in the brand index. An empty sponsorList does not prove the ' +
+      'creator has no sponsors, because only detected, recent sponsored posts are covered. Costs 5 credits.',
     { ...uniqueIdParam, ...sponsorshipFields },
     async ({ uniqueId, fields }) => {
       const result = await callApi(apiKey, '/instagram/sponsorship', {
@@ -218,7 +218,7 @@ export function registerInstagramTools(server: McpServer, apiKey: string) {
     async (params) => {
       const result = await callApi(apiKey, '/instagram/content-search', {
         method: 'POST',
-        body: { ...params, filters: completeContentTopicFilters('instagram', params.filters) },
+        body: contentSearchBody({ ...params, filters: completeContentTopicFilters('instagram', params.filters) }),
       });
       return formatToolResult(result);
     },
@@ -232,7 +232,7 @@ export function registerInstagramTools(server: McpServer, apiKey: string) {
       'read the `niches` field. Per-platform: IG/YT/TT each have their own niche taxonomy — they ' +
       'are not interchangeable. For the coarser topic taxonomy, use list_instagram_topics. The Instagram taxonomy is one flat list with no category structure, so ' +
       'paging through it is rarely useful — pass `search` to resolve a phrase to niche IDs (use `id` as the search filter value, not `name`). ' +
-      'Costs 1 credit per call regardless of page size.',
+      'Costs 1 credit the first time a list is loaded, then nothing while the server keeps it (a few hours).',
     taxonomyParams(
       'Inert on Instagram: every entry sits in a single "All" category. Present for consistency ' +
         'with the YouTube taxonomy tools.',
@@ -249,7 +249,7 @@ export function registerInstagramTools(server: McpServer, apiKey: string) {
       'on search_instagram. To see which topics a specific creator is classified under, use ' +
       'get_instagram_profile and read the `topics` field. Returns one page at a time, largest ' +
       'topics first — pass `search` to resolve a phrase to topic IDs (use `id` as the search filter ' +
-      'value, not `name`), or raise `offset` to page. Costs 1 credit per call regardless of page size.',
+      'value, not `name`), or raise `offset` to page. Costs 1 credit the first time a list is loaded, then nothing while the server keeps it (a few hours).',
     taxonomyParams(
       'Restrict to one of the 16 topic categories (e.g. "Howto Style", "Gaming"). ' +
         'Matched ignoring case, spaces and punctuation.',
@@ -259,7 +259,7 @@ export function registerInstagramTools(server: McpServer, apiKey: string) {
 
   server.tool(
     'submit_instagram_creators',
-    'Submit Instagram creators for indexing so they become available in CreatorDB. Returns `results[]`, one entry per submitted id (request order) with `status`: "accepted" (newly queued for scraping), "done" (already indexed, with `existingUniqueId`), or "rejected" (invalid id). FREE — 0 credits for every outcome (accepted, done and rejected alike). Submitted creators enter a processing queue and are NOT immediately available via other tools. Limits: 1–100 ids per call; 10,000 ids/day per API key, counted per UTC day and shared across all platforms (429 RATE_LIMIT_EXCEEDED beyond that). Ids here ARE handles — case-insensitive, and a leading "@" is allowed and stripped.',
+    'Submit Instagram creators for indexing so they become available in CreatorDB. Returns `results[]`, one entry per submitted id (request order) with `status`: "accepted" (newly queued for scraping), "done" (already indexed, with `existingUniqueId`), or "rejected" (invalid id). FREE — 0 credits for every outcome (accepted, done and rejected alike). Submitted creators enter a processing queue and are not available to the other tools until scraping finishes (usually minutes). Limits: 1–100 ids per call; 10,000 ids/day per API key, counted per UTC day and shared across all platforms (429 RATE_LIMIT_EXCEEDED beyond that). Ids here ARE handles — case-insensitive, and a leading "@" is allowed and stripped.',
     {
       uniqueIds: z
         .array(z.string())

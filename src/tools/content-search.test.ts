@@ -69,3 +69,11 @@ test('topic list tools register on every platform with annotations', () => {
     assert.ok(!/do not have a topic taxonomy|NOT have a "topics"/i.test([...tools.values()].map((t) => t.description).join(' ')));
   }
 });
+
+import { contentSearchBody } from './content-search.js';
+
+test('grouping by creator drops the default sort so the API ranks by match count', () => {
+  assert.deepEqual(contentSearchBody({ groupBy: 'creator', sortBy: 'publishTime', pageSize: 5 }), { groupBy: 'creator', pageSize: 5 });
+  assert.deepEqual(contentSearchBody({ groupBy: 'creator', sortBy: 'views' }), { groupBy: 'creator', sortBy: 'views' });
+  assert.deepEqual(contentSearchBody({ sortBy: 'publishTime' }), { sortBy: 'publishTime' });
+});

@@ -5,7 +5,8 @@
 import { z } from 'zod';
 import { callApi } from './api-client.js';
 import { formatToolResult } from './response.js';
-import { paginateTaxonomy, type TaxonomyItem } from './taxonomy.js';
+import { paginateTaxonomy } from './taxonomy.js';
+import { apiTaxonomyLoader } from './taxonomy-ids.js';
 
 export const DEFAULT_PAGE_SIZE = 100;
 export const MAX_PAGE_SIZE = 1000;
@@ -56,19 +57,32 @@ export interface TaxonomyArgs {
   offset?: number;
 }
 
-/** Fetch a taxonomy from V3, then filter/rank/slice before it reaches the client. */
+/**
+ * Serve a taxonomy list, filtered/ranked/sliced before it reaches the client. The full list
+ * (1.5-4 MB, about 2 seconds) is fetched once and then shared with the name-to-ID converter's
+ * cache, so repeat lookups in the same process return at once and cost no credits.
+ */
 export async function runTaxonomyTool(apiKey: string, path: string, args: TaxonomyArgs) {
-  const result = await callApi(apiKey, path, { method: 'GET' });
-  if (!result.success) return formatToolResult(result);
-
-  const all: TaxonomyItem[] = Array.isArray(result.data) ? (result.data as TaxonomyItem[]) : [];
-  const page = paginateTaxonomy(all, {
+  const cached = await apiTaxonomyLoader(apiKey)(path);
+  if (!cached) {
+    // Surface the API's own error (bad key, no credits) rather than a generic one.
+    return formatToolResult(await callApi(apiKey, path, { method: 'GET' }));
+  }
+  const page = paginateTaxonomy(cached.items, {
     search: args.search,
     minChannelCount: args.minChannelCount,
     category: args.category,
     pageSize: args.pageSize ?? DEFAULT_PAGE_SIZE,
     offset: args.offset ?? 0,
   });
-
-  return formatToolResult({ ...result, data: page });
+  return formatToolResult({
+    data: page,
+    creditsUsed: cached.creditsUsed,
+    creditsAvailable: -1,
+    traceId: '',
+    timestamp: Date.now(),
+    errorCode: '',
+    errorDescription: '',
+    success: true,
+  });
 }

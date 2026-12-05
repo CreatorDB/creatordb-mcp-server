@@ -2,10 +2,10 @@
 
 A [Model Context Protocol](https://modelcontextprotocol.io) server that exposes the [CreatorDB V3 API](https://apiv3.creatordb.app) to any MCP-compatible client (Claude Code, Claude Desktop, Cursor, etc.).
 
-**48 tools across seven surfaces:**
+**51 tools across seven surfaces:**
 
 - **Creator-side data** — profile, performance, audience demographics, contact, content-detail, performance history for YouTube, Instagram, and TikTok
-- **Creator search** — natural-language search across all three platforms, plus structured filter search per platform (country, language, follower thresholds, niches, hashtags, audience demographics, etc.)
+- **Creator search** — structured filter search per platform, plus a cross-platform search with linked accounts (country, language, follower thresholds, niches, hashtags, audience demographics, etc.)
 - **Brand-side / sponsor intelligence** *(YouTube + Instagram only — TikTok brand data is not indexed)* — search CreatorDB's 10K+ indexed brands, pull a brand's full profile, list every creator a brand has sponsored, get aggregated audience demographics across a brand's sponsored creator pool, and cross-platform spend / CPM / CPE rollups. The heavier sponsor reads (`get_sponsor_creators`, `get_sponsor_performance`, `get_sponsor_audience`, `get_sponsor_summary`) cost 15 credits each — use deliberately. `get_sponsor_information` is 2, `search_sponsors` 2, `list_sponsors` 1.
 - **Content search** — find individual posts (YouTube videos, shorts and streams; Instagram reels and posts; TikTok videos) by content-level filters (captions, hashtags, publish date, engagement thresholds, sponsorship) and creator-level filters, or within one creator's content. Different from creator search — this returns posts, not channels. Each call has a fixed price from a grid (time window, caption filter, follower floor, content type); with no window it searches the last 30 days.
 - **Topic + niche taxonomies** — paged, searchable catalogs (~490 topics per platform, ~16K YT niches, ~40K each on IG/TT) for resolving the per-creator topic/niche IDs returned in profile responses. Pass `search` to resolve a phrase to entry IDs rather than paging; search filters take the `id`.
@@ -23,7 +23,7 @@ There are two ways to connect, depending on your client:
 - **Local clients** (Claude Code, Claude Desktop, Cursor) run the server as a subprocess via `npx` — see [Install (local / stdio)](#install-local--stdio).
 - **Web / desktop / mobile clients** connect to the hosted endpoint, or add CreatorDB straight from Claude's connector directory — see [Remote connector](#remote-connector-claude-web-desktop-mobile).
 
-Both expose the same 48 tools. Both need a CreatorDB V3 API key.
+Both expose the same 51 tools. Both need a CreatorDB V3 API key.
 
 1. **Prerequisites**
    - For the local route: Node.js 22 or newer (`node -v` to check)
@@ -119,7 +119,7 @@ https://mcp.creatordb.app/mcp
 
 Leave the Advanced OAuth Client ID / Secret fields empty — the server registers the client automatically.
 
-Either way, you'll be prompted to enter your CreatorDB API key when you connect, and the same 48 tools appear.
+Either way, you'll be prompted to enter your CreatorDB API key when you connect, and the same 51 tools appear.
 
 Notes:
 - You'll be prompted to enter your key when you connect; the connector seals it into an encrypted session token and keeps no separate copy. CreatorDB stores the key only as the credential it issued you.
@@ -199,7 +199,7 @@ The workflow validates that the tag matches `package.json` `version`, runs `npm 
 
 ## Tools
 
-48 tools across six categories. Every tool returns a structured JSON payload plus a `Credits used: N | Remaining: M` footer line.
+51 tools across six categories. Every tool returns a structured JSON payload plus a `Credits used: N | Remaining: M` footer line.
 
 ### Account (1)
 
@@ -207,14 +207,16 @@ The workflow validates that the tag matches `package.json` `version`, runs `npm 
 | --- | --- | --- |
 | `get_api_usage` | 0 | Daily request counts and credit consumption by endpoint. Defaults to last 7 days; takes optional `start`/`end` Unix-ms timestamps. |
 
-### Search (5)
+### Search (7)
 
 | Tool | Cost | Notes |
 | --- | --- | --- |
-| `search_creators_nls` | dynamic (token-based) | Natural-language search across all three platforms, converting one sentence into filters in a single pass. For explicit natural-language requests; structured search is the default. |
+| `search_creators_nls` | dynamic (token-based) | Natural-language search: one sentence converted to filters in a single pass. For explicit natural-language requests; structured search is the default. |
 | `search_youtube` | 1 per 10 filters | Structured filter search. Use `totalSubscribers` for count thresholds. |
 | `search_instagram` | 1 per 10 filters | Structured filter search. Use `totalFollowers` for count thresholds. |
 | `search_tiktok` | 1 per 10 filters | Structured filter search. Use `totalFollowers` for count thresholds. |
+| `search_creators` | 1 per page (3 with `keywords`) | Cross-platform search: one result per creator with every linked YouTube, Instagram and TikTok account. Filter by country, language, size, platform, or `partneredBrands` (creators who worked with a brand), or resolve a handle or channel ID to the creator's other accounts. Max 10 filters. |
+| `find_hashtags` | 1, then 0 while cached | Looks up real hashtags on a platform with the number of creators using each, for use in the `hashtags` search filter. |
 | `vet_creators` | ~13–17 per creator found | Check up to 150 creators (any mix of platforms) in one call: followers, country, language, bio, recent posts, engagement, median views or likes, posting frequency, audience countries / gender / age, and recent sponsors (YouTube and Instagram). Replaces per-creator profile, performance, audience and sponsorship calls when shortlisting. |
 
 **Filter type gotcha:** numeric ops (`>`, `<`, `=` on subscriber/follower/rate fields) require a **number** value, not a numeric string. `"1000000"` → `VALIDATION_ERROR`; `1000000` → ok.
@@ -231,7 +233,7 @@ The workflow validates that the tag matches `package.json` `version`, runs `npm 
 
 **Filter value notes:** hashtag values match with or without a leading `#` and are case-insensitive. Ratio and percentile fields (`audienceMaleRatio`, `audienceFemaleRatio`, and YouTube's `*Percentile` fields) take a decimal from 0 to 1, not 0-100: `0.6` = 60%, `0.9` = top 10%.
 
-### Sponsors / brand data (8)
+### Sponsors / brand data (9)
 
 Brand-side intelligence: which brands sponsor creators, how much they spend, which creators they work with. Sponsor data covers **YouTube and Instagram only** — TikTok is not indexed for brands.
 
@@ -242,13 +244,14 @@ Brand-key: `brandId`, typically the brand's primary domain (e.g. `"acer.com"`, `
 | `search_sponsors` | 2 per page | Brand search by structured filters. Lean records (brandId, name, logo, industries, country). |
 | `list_sponsors` | 1 per page | Paginated directory of all 10K+ indexed brands. |
 | `get_sponsor_information` | 2 | Full brand profile: aliases, keyPeople, industries, location, website, socialMedia, competitors. |
-| `get_sponsor_creators` | **25 per page** | Inverse of `get_*_sponsorship` — which creators has this brand sponsored. Returns followers, lastSponsoredDate, sponsoredCount, topics, niches per creator. |
-| `get_sponsor_performance` | **25 per page** | Per-content sponsorship perf. Three stats scopes per creator (creatorTotal, allSponsored lifetime, this-brand-only). YT-only: estimatedCost, CPM. |
-| `get_sponsor_audience` | **25** | Aggregated audience demographics across the brand's sponsored creator pool. IG block reserved but null today (backend YT-only). |
-| `get_sponsor_summary` | **25** | Cross-platform rollup: totalSponsoredCreators/Content, per-platform creators + performance + growth30d. |
+| `get_sponsor_creators` | 6–15 per page | Inverse of `get_*_sponsorship`: which creators has this brand sponsored. `fields` picks groups: `roster` (6, always included), `profile` (3), `sponsoredContent` (3), `engagement` (3). |
+| `get_sponsor_performance` | 5–15 per page | Per-creator sponsorship performance for the brand. `fields` picks groups: `thisBrandStats` (5, always included), `content` (4), `contextStats` (3), `pricing` (3, YouTube estimates). |
+| `get_sponsor_audience` | 4–15 | Aggregated audience demographics across the brand's sponsored creators (YouTube today). `fields` picks groups: `locations` (5), `gender` (4), `age` (6). |
+| `get_sponsor_summary` | 6–15 | Cross-platform rollup. `fields` picks groups: `overview` (6, always included), `youtubePerformance` (4.5), `instagramPerformance` (4.5). |
+| `get_sponsor_history` | 3–5 | Day-by-day history of a brand's sponsorship activity for up to 400 days, priced by days returned. |
 | `submit_sponsor` | 1 (0 if duplicate) | Submit a brand for indexing. Rate-limited 100/day per key. Returns submissionId + status. |
 
-**Cost warning** — `get_sponsor_creators`, `get_sponsor_performance`, `get_sponsor_audience`, `get_sponsor_summary` each cost **25 credits** per call. Use `search_sponsors` / `list_sponsors` / `get_sponsor_information` for cheap exploration first.
+**Cost tip:** `get_sponsor_creators`, `get_sponsor_performance`, `get_sponsor_audience` and `get_sponsor_summary` cost 15 credits without `fields`. Pass `fields` with only the groups you need to pay less and get a shorter result.
 
 ### YouTube creator data (7 + 5 platform-specific)
 
@@ -396,23 +399,18 @@ YT and IG only — TikTok does not have a per-brand sponsorship endpoint.
 - `sponsoredVideos` includes each sponsored content's full per-item engagement (same shape as `/content-detail`).
 - **Important caveat** — only scans the most recent ~20–30 posts and only detects brands already indexed in CreatorDB. An empty `sponsorList` is **not** proof the creator has no sponsors; it's "we didn't find indexed sponsors in their recent posts."
 
-### Search (`search_{platform}` and `search_creators_nls`)
+### Search (`search_{platform}`)
 
 Structured search response:
 - `creatorList: [{ displayName, uniqueId, channelId (YT only), avatarUrl, totalSubscribers | totalFollowers }]` — minimal projection; hydrate with `get_*_profile` for full data.
 - `totalResults` — total matching the filter set, not just the page.
 - `hasNextPage` + `nextOffset` — pagination idiom. Pass `nextOffset` as the next request's `offset` to advance.
 
-NLS response:
-- Same `creatorList` shape as structured search, plus a `platform: "youtube" | "instagram" | "tiktok"` field telling you which platform the AI routed to.
-- Streamed over SSE under the hood; the MCP layer collects the final `data:` event and returns it as one payload.
-- Dynamic pricing — typically 1–10 credits depending on input + output token count.
-
 ### `/usage`
 
 - `records: [{ date (YYYYMMDD), requestCount, totalQuotaUsed, endpoints: { …per-endpoint counts }, platforms: { …per-platform counts }, quotaByPlatform }]`.
-- `totalQuotaUsed` can be fractional (e.g. 4.49 for an NLS call).
-- `endpoints` keys are camelCase: `getYoutubeProfile`, `getInstagramAudience`, `searchYoutube`, `getNLS`, etc. Useful for building a spend dashboard.
+- `totalQuotaUsed` can be fractional.
+- `endpoints` keys are camelCase: `getYoutubeProfile`, `getInstagramAudience`, `searchYoutube`, etc. Useful for building a spend dashboard.
 
 ## Common footguns
 
@@ -476,7 +474,7 @@ src/
   index.ts                 # registers all tools, stdio transport
   tools/
     account.ts             # 1 tool
-    search.ts              # 4 tools (NLS + 3 platform creator searches)
+    search.ts              # 3 platform creator searches
     youtube.ts             # 13 tools (incl. search_youtube_content)
     instagram.ts           # 10 tools (incl. search_instagram_content)
     tiktok.ts              # 9 tools (incl. search_tiktok_content)

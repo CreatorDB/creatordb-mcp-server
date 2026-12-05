@@ -6,6 +6,7 @@ import { registerTiktokTools } from './tools/tiktok.js';
 import { registerSponsorTools } from './tools/sponsors.js';
 import { registerAccountTools } from './tools/account.js';
 import { registerVetTools } from './tools/vet.js';
+import { registerCreatorTools } from './tools/creator.js';
 import { registerResources } from './resources.js';
 import { TOOL_ANNOTATIONS } from './tool-annotations.js';
 
@@ -52,6 +53,7 @@ export function registerAllTools(server: McpServer, apiKey: string): void {
   registerSponsorTools(server, apiKey);
   registerAccountTools(server, apiKey);
   registerVetTools(server, apiKey);
+  registerCreatorTools(server, apiKey);
   // Read-only reference resources (no key, 0 credits). Both the stdio package
   // and the remote connector reach resources through this one call site.
   registerResources(server);
