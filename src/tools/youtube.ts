@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { BASE_URL, callApi } from '../util/api-client.js';
 import { formatToolResult } from '../util/response.js';
 import { taxonomyParams, runTaxonomyTool } from '../util/taxonomy-tool.js';
-import { CONTENT_SEARCH_RULES, contentSearchParams } from './content-search.js';
+import { CONTENT_SEARCH_RULES, contentSearchParams, contentSearchBody } from './content-search.js';
 import { completeContentTopicFilters } from '../util/taxonomy-ids.js';
 
 const channelLookupParam = {
@@ -13,7 +13,7 @@ const channelLookupParam = {
     .describe(
       'YouTube channel ID (the immutable UC… form, e.g. "UCX6OQ3DkcsbYNE6H8uQQuVA"). ' +
         'Provide exactly one of channelId or uniqueId. "/c/vanity" and "/user/legacy" URLs ' +
-        'are NOT accepted — pass the @handle as uniqueId instead.',
+        'are not accepted because they do not map to one channel; pass the @handle as uniqueId instead.',
     ),
   uniqueId: z
     .string()
@@ -66,9 +66,15 @@ const contentDetailFields = {
 };
 
 const sponsorshipFields = {
-  fields: z.object({ sponsorList: z.number().int().positive() })
+  fields: z
+    .object({
+      sponsorList: z.number().int().positive().optional(),
+      detectedBrandNamesByVideo: z.number().int().positive().optional(),
+    })
     .optional()
-    .describe("Fractional Calls — pass { sponsorList: N } to cap the sponsoring brands returned, billed 0.5 per brand, capped at 5 (~10 brands). Example: { sponsorList: 5 } = 2.5. Omit for the full list (5)."),
+    .describe(
+      "Fractional Calls: return only the listed blocks. { sponsorList: N } caps the sponsoring brands returned, billed 0.5 per brand, capped at 5 (~10 brands); example { sponsorList: 5 } = 2.5. { detectedBrandNamesByVideo: N } returns only the sponsor names detected on the N most recent sponsored videos, billed 0.1 per video, which is the cheap way to see who sponsors a channel. Omit for everything (5).",
+    ),
 };
 
 export function registerYoutubeTools(server: McpServer, apiKey: string) {
@@ -188,16 +194,20 @@ export function registerYoutubeTools(server: McpServer, apiKey: string) {
   server.tool(
     'get_youtube_sponsorship',
     'Get a YouTube creator\'s sponsored content grouped by brand. Returns `sponsorList: [{ ' +
-      'brandName, brandId, brandIgIds, sponsoredVideos, sponsoredVideosPerformance }]`. ' +
+      'brandName, brandId, brandIgIds, sponsoredVideos, sponsoredVideosPerformance }]` and ' +
+      '`detectedBrandNamesByVideo: [{ contentId, detectedBrandNames[] }]`. ' +
       '`brandIgIds` are the brand\'s Instagram handles — useful to pivot from a sponsored creator ' +
       'back to the brand\'s own IG profile. `sponsoredVideos` carries per-item engagement (same ' +
-      'shape as content-detail). DEPTH: returns up to 60 of the creator\'s most recent ' +
+      'shape as content-detail). Depth: returns up to 60 of the creator\'s most recent ' +
       'brand-matched sponsored videos (verified live: a high-cadence creator hit exactly 60, ' +
-      'spanning ~108 days). COUNTING: a video with multiple sponsors is repeated under each ' +
+      'spanning ~108 days). Counting: a video with multiple sponsors is repeated under each ' +
       'brand, so de-duplicate on contentId — summing sponsoredVideos lengths overcounts (105 ' +
-      'entries for 60 unique videos on that creator). CAVEAT: only brands already indexed in ' +
-      'CreatorDB are matched, and unknown-sponsor videos are never returned — an empty ' +
-      'sponsorList is NOT proof of no sponsorships. Costs 5 credits.',
+      'entries for 60 unique videos on that creator). Unindexed sponsors: `sponsorList` only ' +
+      'holds brands already indexed in CreatorDB; `detectedBrandNamesByVideo` lists every sponsor ' +
+      'name detected on recent sponsored videos, indexed or not, newest first, so check it before ' +
+      'concluding a creator has not worked with a brand. It is a recent sample, not the full ' +
+      'history, and Shorts are not included. An empty response is free. Costs 5 credits, or less ' +
+      'with `fields`.',
     { ...channelLookupParam, ...sponsorshipFields },
     async ({ channelId, uniqueId, fields }) => {
       const result = await callApi(apiKey, '/youtube/sponsorship', {
@@ -217,7 +227,7 @@ export function registerYoutubeTools(server: McpServer, apiKey: string) {
       'are platform-specific, so they are not interchangeable across platforms. To see which topics a specific creator is classified ' +
       'under, use get_youtube_profile and read the `topics` field. Returns one page at a time, ' +
       'largest topics first — pass `search` to resolve a phrase to topic IDs (use `id` as the search filter value, not `name`), or raise `offset` ' +
-      'to page. Costs 1 credit per call regardless of page size.',
+      'to page. Costs 1 credit the first time a list is loaded, then nothing while the server keeps it (a few hours).',
     taxonomyParams(
       'Restrict to one of the 16 YouTube categories (e.g. "Gaming", "Music", "Education"). ' +
         'Matched ignoring case, spaces and punctuation.',
@@ -234,8 +244,8 @@ export function registerYoutubeTools(server: McpServer, apiKey: string) {
       '`niches` field. Per-platform: YT/IG/TT each have their own niche taxonomy — they are not ' +
       'interchangeable. Returns one page at a time, largest niches first; pass `search` to resolve ' +
       'a phrase to niche IDs (use `id` as the search filter value, not `name`) rather than paging. Around 65% of entries have fewer than 100 ' +
-      'creators, so `minChannelCount` is often worth setting. Costs 1 credit per call regardless ' +
-      'of page size.',
+      'creators, so `minChannelCount` is often worth setting. Costs 1 credit the first time a list is loaded, then nothing while the server ' +
+      'keeps it (a few hours).',
     taxonomyParams(
       'Restrict to one of the 16 YouTube categories (e.g. "Gaming", "Science Technology"). ' +
         'Matched case-insensitively.',
@@ -303,7 +313,7 @@ export function registerYoutubeTools(server: McpServer, apiKey: string) {
     async (params) => {
       const result = await callApi(apiKey, '/youtube/content-search', {
         method: 'POST',
-        body: { ...params, filters: completeContentTopicFilters('youtube', params.filters) },
+        body: contentSearchBody({ ...params, filters: completeContentTopicFilters('youtube', params.filters) }),
       });
       return formatToolResult(result);
     },
@@ -361,7 +371,7 @@ export function registerYoutubeTools(server: McpServer, apiKey: string) {
 
   server.tool(
     'submit_youtube_creators',
-    'Submit YouTube channels for indexing so they become available in CreatorDB. Returns `results[]`, one entry per submitted id (request order) with `status`: "accepted" (newly queued for scraping), "done" (already indexed, with `existingChannelId`), or "rejected" (invalid id). FREE — 0 credits for every outcome (accepted, done and rejected alike). Submitted creators enter a processing queue and are NOT immediately available via other tools. Limits: 1–100 ids per call; 10,000 ids/day per API key, counted per UTC day and shared across all platforms (429 RATE_LIMIT_EXCEEDED beyond that). Accepts ONLY the immutable UC channelId (/^UC[A-Za-z0-9_-]{22}$/) — @handles and vanity/legacy URLs are rejected. Unlike Instagram and TikTok submit, which do accept handles.',
+    'Submit YouTube channels for indexing so they become available in CreatorDB. Returns `results[]`, one entry per submitted id (request order) with `status`: "accepted" (newly queued for scraping), "done" (already indexed, with `existingChannelId`), or "rejected" (invalid id). FREE — 0 credits for every outcome (accepted, done and rejected alike). Submitted creators enter a processing queue and are not available to the other tools until scraping finishes (usually minutes). Limits: 1–100 ids per call; 10,000 ids/day per API key, counted per UTC day and shared across all platforms (429 RATE_LIMIT_EXCEEDED beyond that). Accepts the immutable UC channelId only (/^UC[A-Za-z0-9_-]{22}$/) — @handles and vanity/legacy URLs are rejected. Unlike Instagram and TikTok submit, which do accept handles.',
     {
       channelIds: z
         .array(z.string())

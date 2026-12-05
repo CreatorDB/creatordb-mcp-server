@@ -4,7 +4,7 @@ import { callApi } from '../util/api-client.js';
 import { formatToolResult } from '../util/response.js';
 import { normalizeHandle } from '../util/handle.js';
 import { taxonomyParams, runTaxonomyTool } from '../util/taxonomy-tool.js';
-import { CONTENT_SEARCH_RULES, contentSearchParams } from './content-search.js';
+import { CONTENT_SEARCH_RULES, contentSearchParams, contentSearchBody } from './content-search.js';
 import { completeContentTopicFilters } from '../util/taxonomy-ids.js';
 
 const uniqueIdParam = {
@@ -188,7 +188,7 @@ export function registerTiktokTools(server: McpServer, apiKey: string) {
     async (params) => {
       const result = await callApi(apiKey, '/tiktok/content-search', {
         method: 'POST',
-        body: { ...params, filters: completeContentTopicFilters('tiktok', params.filters) },
+        body: contentSearchBody({ ...params, filters: completeContentTopicFilters('tiktok', params.filters) }),
       });
       return formatToolResult(result);
     },
@@ -201,10 +201,10 @@ export function registerTiktokTools(server: McpServer, apiKey: string) {
       'To see which niches a specific creator is classified under, use get_tiktok_profile and read ' +
       'the `niches` field. Per-platform: TT/YT/IG each have their own niche taxonomy — they are ' +
       'not interchangeable. For the coarser topic taxonomy, use list_tiktok_topics. TikTok ' +
-      'does NOT have a per-brand sponsorship endpoint. The TikTok taxonomy is one flat list with ' +
+      'has no per-brand sponsorship data. The TikTok taxonomy is one flat list with ' +
       'no category structure, so paging through it is rarely useful — pass `search` to resolve a ' +
       'phrase to niche IDs (use `id` as the search filter value, not `name`). Roughly 44% of entries have fewer than 100 creators, so ' +
-      '`minChannelCount` is often worth setting. Costs 1 credit per call regardless of page size.',
+      '`minChannelCount` is often worth setting. Costs 1 credit the first time a list is loaded, then nothing while the server keeps it (a few hours).',
     taxonomyParams(
       'Inert on TikTok: every entry sits in a single "All" category. Present for consistency ' +
         'with the YouTube taxonomy tools.',
@@ -221,7 +221,7 @@ export function registerTiktokTools(server: McpServer, apiKey: string) {
       'on search_tiktok. To see which topics a specific creator is classified under, use ' +
       'get_tiktok_profile and read the `topics` field. Returns one page at a time, largest ' +
       'topics first — pass `search` to resolve a phrase to topic IDs (use `id` as the search filter ' +
-      'value, not `name`), or raise `offset` to page. Costs 1 credit per call regardless of page size.',
+      'value, not `name`), or raise `offset` to page. Costs 1 credit the first time a list is loaded, then nothing while the server keeps it (a few hours).',
     taxonomyParams(
       'Restrict to one of the 16 topic categories (e.g. "Howto Style", "Gaming"). ' +
         'Matched ignoring case, spaces and punctuation.',
@@ -231,7 +231,7 @@ export function registerTiktokTools(server: McpServer, apiKey: string) {
 
   server.tool(
     'submit_tiktok_creators',
-    'Submit TikTok creators for indexing so they become available in CreatorDB. Returns `results[]`, one entry per submitted id (request order) with `status`: "accepted" (newly queued for scraping), "done" (already indexed, with `existingUniqueId`), or "rejected" (invalid id). FREE — 0 credits for every outcome (accepted, done and rejected alike). Submitted creators enter a processing queue and are NOT immediately available via other tools. Limits: 1–100 ids per call; 10,000 ids/day per API key, counted per UTC day and shared across all platforms (429 RATE_LIMIT_EXCEEDED beyond that). Ids here ARE handles — case-insensitive, and a leading "@" is allowed and stripped.',
+    'Submit TikTok creators for indexing so they become available in CreatorDB. Returns `results[]`, one entry per submitted id (request order) with `status`: "accepted" (newly queued for scraping), "done" (already indexed, with `existingUniqueId`), or "rejected" (invalid id). FREE — 0 credits for every outcome (accepted, done and rejected alike). Submitted creators enter a processing queue and are not available to the other tools until scraping finishes (usually minutes). Limits: 1–100 ids per call; 10,000 ids/day per API key, counted per UTC day and shared across all platforms (429 RATE_LIMIT_EXCEEDED beyond that). Ids here ARE handles — case-insensitive, and a leading "@" is allowed and stripped.',
     {
       uniqueIds: z
         .array(z.string())

@@ -6,8 +6,8 @@ one is a common rejection reason.
 
 ## Summary
 
-- **48 tools total. 44 are read-only. 4 write.** None are destructive.
-- **Rule for the 41 read tools:** `readOnlyHint: true`, `openWorldHint: true`
+- **51 tools total. 47 are read-only. 4 write.** None are destructive.
+- **Rule for the 47 read tools:** `readOnlyHint: true`, `openWorldHint: true`
   (they query live external social data — 30M+ creators, updated near-daily).
   Exception: `get_api_usage` reads only the caller's own account → `openWorldHint: false`.
 - **The 4 write tools** (`submit_*`) create **additive indexing requests** — they enqueue a
@@ -63,6 +63,9 @@ The 4 write tools, called out explicitly for the reviewer:
   "list_youtube_topics":            { "title": "List YouTube Topics",                  "readOnlyHint": true,  "openWorldHint": true },
 
   "search_creators_nls":            { "title": "Natural-Language Creator Search",      "readOnlyHint": true,  "openWorldHint": true },
+  "search_creators":                { "title": "Search Creators Across Platforms",    "readOnlyHint": true,  "openWorldHint": true },
+  "find_hashtags":                  { "title": "Find Hashtags",                       "readOnlyHint": true,  "openWorldHint": true },
+  "get_sponsor_history":            { "title": "Get Sponsor History",                 "readOnlyHint": true,  "openWorldHint": true },
 
   "get_sponsor_information":        { "title": "Get Brand/Sponsor Information",        "readOnlyHint": true,  "openWorldHint": true },
   "get_sponsor_creators":          { "title": "Get Creators Sponsored by a Brand",    "readOnlyHint": true,  "openWorldHint": true },

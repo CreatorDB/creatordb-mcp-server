@@ -58,15 +58,27 @@ export const CREDIT_COST_ROWS: CreditCostRow[] = [
   },
   {
     group: 'Creator search',
-    tool: 'vet_creators',
-    cost: '~13–17 per creator found',
-    notes: 'One enriched search per platform (profile, performance, audience, 3 recent posts, and sponsors on YouTube/Instagram), billed per creator returned: about 13 on Instagram and TikTok, 17 on YouTube. Creators that are not found are not charged.',
-  },
-  {
-    group: 'Creator search',
     tool: 'search_creators_nls',
     cost: 'dynamic (~1–10)',
     notes: 'Natural-language search; token-based, so cost scales with the query.',
+  },
+  {
+    group: 'Creator search',
+    tool: 'search_creators',
+    cost: '1 / page',
+    notes: 'Cross-platform. 3 / page when a `keywords` filter is used. Max 10 filters.',
+  },
+  {
+    group: 'Creator search',
+    tool: 'find_hashtags',
+    cost: '1',
+    notes: 'Charged the first time a platform is looked up; 0 while the server keeps that catalog (a few hours).',
+  },
+  {
+    group: 'Creator search',
+    tool: 'vet_creators',
+    cost: '~13–17 per creator found',
+    notes: 'One enriched search per platform (profile, performance, audience, 3 recent posts, and sponsors on YouTube/Instagram), billed per creator returned: about 13 on Instagram and TikTok, 17 on YouTube. Creators that are not found are not charged.',
   },
 
   // ── Content search (individual posts, not creators) ────────────────────────
@@ -125,26 +137,27 @@ export const CREDIT_COST_ROWS: CreditCostRow[] = [
     group: 'Creator profile & analytics',
     tool: 'get_{youtube,instagram,tiktok}_contact',
     cost: '15',
-    notes: 'EXPENSIVE — the priciest per-creator call. One billable field (emails) = full price, so fractional selection saves nothing.',
+    notes: 'The priciest per-creator call. One billable field (emails) = full price, so fractional selection saves nothing.',
   },
   {
     group: 'Creator profile & analytics',
     tool: 'get_{youtube,instagram}_sponsorship',
     cost: '5',
-    notes: 'YouTube + Instagram only (no TikTok sponsorship endpoint). Fractional: 0.5 / brand, capped at 5.',
+    notes: 'YouTube + Instagram only (no TikTok sponsorship endpoint). Fractional: 0.5 / brand, capped at 5. YouTube `fields: { detectedBrandNamesByVideo: N }` returns sponsor names only at 0.1 / video. Empty response is free.',
   },
 
   // ── Taxonomies ─────────────────────────────────────────────────────────────
   {
     group: 'Taxonomies',
     tool: 'list_{youtube,instagram,tiktok}_niches',
-    cost: '1',
+    cost: '1, then 0 while cached',
+    notes: 'Charged the first time a list is loaded; repeat lookups are free while the server keeps the list (a few hours).',
   },
   {
     group: 'Taxonomies',
     tool: 'list_{youtube,instagram,tiktok}_topics',
-    cost: '1',
-    notes: 'Same taxonomy on every platform, with platform-specific IDs; use each platform\'s own list.',
+    cost: '1, then 0 while cached',
+    notes: 'Charged the first time a list is loaded; repeat lookups are free while the server keeps the list (a few hours). Same taxonomy on every platform, with platform-specific IDs; use each platform\'s own list.',
   },
 
   // ── YouTube subtitles ──────────────────────────────────────────────────────
@@ -158,17 +171,33 @@ export const CREDIT_COST_ROWS: CreditCostRow[] = [
   {
     group: 'Sponsor / brand intel',
     tool: 'get_sponsor_creators',
-    cost: '15 / page',
-    notes: 'EXPENSIVE.',
+    cost: '6–15 / page',
+    notes: 'By `fields` group: roster 6 (always included), profile 3, sponsoredContent 3, engagement 3. No `fields` = 15.',
   },
   {
     group: 'Sponsor / brand intel',
     tool: 'get_sponsor_performance',
-    cost: '15 / page',
-    notes: 'EXPENSIVE.',
+    cost: '5–15 / page',
+    notes: 'By `fields` group: thisBrandStats 5 (always included), content 4, contextStats 3, pricing 3. No `fields` = 15.',
   },
-  { group: 'Sponsor / brand intel', tool: 'get_sponsor_audience', cost: '15', notes: 'EXPENSIVE.' },
-  { group: 'Sponsor / brand intel', tool: 'get_sponsor_summary', cost: '15', notes: 'EXPENSIVE.' },
+  {
+    group: 'Sponsor / brand intel',
+    tool: 'get_sponsor_audience',
+    cost: '4–15',
+    notes: 'By `fields` group: locations 5, gender 4, age 6. No `fields` = 15.',
+  },
+  {
+    group: 'Sponsor / brand intel',
+    tool: 'get_sponsor_summary',
+    cost: '6–15',
+    notes: 'By `fields` group: overview 6 (always included), youtubePerformance 4.5, instagramPerformance 4.5. No `fields` = 15.',
+  },
+  {
+    group: 'Sponsor / brand intel',
+    tool: 'get_sponsor_history',
+    cost: '3–5',
+    notes: 'By days returned: 1–7 = 3, 8–30 = 3.5, 31–90 = 4, 91–180 = 4.5, 181–400 = 5. A brand with no history is free.',
+  },
   {
     group: 'Sponsor / brand intel',
     tool: 'submit_sponsor',

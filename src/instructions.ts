@@ -16,31 +16,33 @@ export const SERVER_VERSION: string = JSON.parse(
   readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8'),
 ).version;
 
+/**
+ * Claude Code passes at most 4,096 characters of server instructions to the model and cuts the rest
+ * (https://code.claude.com/docs/en/env-vars). Keep this text under that limit, with the most important
+ * lines first; tool-specific detail belongs in that tool's description, which has its own limit.
+ * instructions.test.ts fails the build when the text is too long.
+ */
+export const MAX_INSTRUCTIONS_LENGTH = 4096;
+
 export const SERVER_INSTRUCTIONS = [
-  `This is CreatorDB MCP server version ${SERVER_VERSION}. If the user asks which version they are using, give this number.`,
-  'CreatorDB indexes YouTube, Instagram and TikTok creators. Notes for finding the right ones:',
-  '- Find creators with search_youtube, search_instagram and search_tiktok. This is the default for every creator request, including plain-language ones: turn the request into filters yourself. Filters are exact and combined with AND.',
-  '- Do not call search_creators_nls unless the user explicitly asks for natural-language search (NLS) by name. Not as a first step, not alongside structured searches, and not as a fallback when searches return few or no results: it converts a sentence into filters in one pass and never checks the results, so they are often loose. When structured searches come up short, broaden or change the filters instead.',
-  '- Apply only the requirements the user stated. Do not add a country, language, follower or engagement threshold the user did not ask for; if you assume one, say so.',
-  '- Topic signals: `niches` and `topics` (all platforms) are AI classifications and take IDs from list_*_niches / list_*_topics (display names are converted automatically). `hashtags` match exact tags a creator used. No single signal captures a topic well, so one narrow search misses good creators.',
-  '- Location is country-level (ISO 3166-1 alpha-3, e.g. "USA"). There is no state or city data; tell the user instead of approximating it.',
-  '- Past work with a brand ("has worked with X", "uses X"): first run a creator search with the brand\'s own hashtags (e.g. #brandname or #brandnamepartner) in `hashtags`; it covers each creator\'s stored hashtag history, including older posts, at the normal search price. Then, if you need more, use content search on those hashtags.',
-  '- Content search (search_*_content) finds individual posts and costs more than creator search. Start with the default 30-day window and a `hashtag` filter, which is the cheapest. Use a `description` (caption text) filter only when there is no hashtag to search, and keep it to 30 days. Widen the window (up to 365 days) only when 30 days returns too few results, and widen it on hashtag searches, not caption searches.',
-  'Search method: cast a wide net, then filter.',
-  '1. Gather candidates with at least four searches (pageSize 30 each), each using a different signal for the topic: one whose `niches` filter lists many related niche IDs at once (an "in" filter matches any of them; include close variants and related niches, not just the literal term), one with related hashtags, and on YouTube one with topics.',
-  '2. Do not let follower count decide who you see: sort at least one search by engagement rate and one by recent growth, not only by followers. If the request gives a size range, split it into 2-3 follower bands and search each band.',
-  '3. Pass `fields` on these searches so each result shows what the creator actually posts, e.g. {"profile":["bio","niches","country","mainLanguage"],"content-detail":{"recentVideos":3}} (Instagram: recentReels or recentImages).',
-  '4. Pool the results, drop duplicates, and keep only creators whose bio or recent content clearly shows the topic and who meet every stated requirement. Prefer creators that several searches found. If too few remain, search again with other terms.',
-  'Keeping the user informed:',
-  '- Before searching, tell the user your plan in one line and that a thorough search takes about 1-2 minutes.',
-  '- Early results: as soon as your first one or two enriched searches are back (about 30 seconds in), share a preview of up to 5 creators that clearly fit so far, labelled as a preview, and say you are still checking more. Then continue the method and give the final list. A user who only needs a few can stop at the preview.',
-  '- If the user asks for results quickly ("quick", "fast", "just a few", "right away"), use the quick method, in this order. 1) Map the topic: in ONE turn, call list_<platform>_niches with a search term for every requested platform at once, and pick every related niche ID (close variants too). 2) Search: in ONE turn, run two searches per platform together, pageSize 30, each with `fields` {"profile":["bio","country"],"content-detail":{"recentVideos":3}} (Instagram: recentReels): one whose `niches` "in" filter lists all the IDs from step 1, and one with related hashtags sorted by engagement rate. 3) Keep only creators whose own bio or recent posts clearly show the topic and who meet every stated requirement. Search again only if fewer than 3 clear fits per platform remain, and then only one more round with different hashtags. Say it was a quick pass and offer the thorough search.',
-  '- If the user asks for a number of creators, aim for that many clear fits and stop searching once you have them.',
-  '- Details on many creators (engagement, views, posting frequency, audience countries/gender/age, sponsors): call vet_creators ONCE with every shortlisted creator, not get_*_profile / get_*_performance / get_*_audience / get_*_sponsorship per creator. Use it also to check requirements the search cards do not show (audience share, engagement), before you finalise the list.',
-  '- List only clear fits. Do not pad the list with partial fits; say how many clear fits you found and what limited it.',
-  '- Make independent calls together in the same turn (for example the same search on each platform, or several searches in one step), not one after another.',
-  '- If the user asks for results partway through, share the best candidates found so far and say which have been checked.',
-  '- When you present creators (in previews and in the final list), give each one\'s platform, display name, @handle and a direct profile link so the user can look them up: Instagram https://www.instagram.com/<handle>, TikTok https://www.tiktok.com/@<handle>, YouTube https://www.youtube.com/@<handle> (or https://www.youtube.com/channel/<channelId> when there is no handle). Handles may come back with a leading @; never double it. Add the follower or subscriber count and one line on why they fit.',
-  '- When you answer, say what you searched for, any assumptions you made, and which parts of the request the data cannot check.',
-  '- Every tool description states its credit cost. `fields` enrichment is billed per result returned (about 0.7 credits per result for the example above), so a thorough search typically uses 50-150 credits.',
+  `CreatorDB MCP server ${SERVER_VERSION} (give this version if asked). It indexes YouTube, Instagram and TikTok creators. How the data and tools fit together:`,
+  'Finding creators',
+  '- search_youtube, search_instagram and search_tiktok take structured filters, combined with AND. Text filters match exactly unless isFuzzySearch is true. Results are sorted by follower count unless you set sortBy, so one search mostly shows the largest accounts in range; sorting by engagement or growth surfaces others.',
+  '- `fields` adds profile and recent posts to each result, e.g. {"profile":["bio","niches","country"],"content-detail":{"recentVideos":3}} (Instagram: recentReels). That is what shows whether a creator fits; it is billed per result.',
+  '- search_creators_nls turns one sentence into filters in a single pass; it is for users who ask for natural-language search by name. For every other request, choose the filters yourself.',
+  '- search_creators covers all three platforms in one call with linked accounts, but has no bio, posts or engagement, so it finds people rather than checks fit.',
+  '- vet_creators returns engagement, posting frequency, audience and sponsors for up to 150 creators in one call; the get_* tools return the same one creator at a time.',
+  '- Content search (search_*_content) finds posts, not creators: use it for what creators said or showed in a time window. `groupBy: "creator"` returns one post per creator with how many of their posts matched, which ranks creators by how often they cover a topic or brand.',
+  'Where each signal lives',
+  '- Topic: `niches` and `topics` are AI labels (IDs from list_*_niches / list_*_topics; names are converted). `hashtags` are tags the creator used, including older posts; find_hashtags shows which exist. Bios, captions and titles carry wording the labels miss (content search `creatorBio`, `description`, `title`, fuzzy). Each signal reaches different creators, so a broad topic usually needs several searches to cover it.',
+  '- Location: filters are country-level (ISO alpha-3, e.g. "USA"). City or state usually appears in the bio: content search `creatorBio` (fuzzy, e.g. "Miami", "Tampa, FL") finds creators who posted in the window, and `profile.bio` in `fields` shows it on any result. Location hashtags and display names are noisy.',
+  '- Audience: main audience country and age group, and gender share (audienceMaleRatio / audienceFemaleRatio, 0-1). No audience city.',
+  '- Brand work: brand hashtags (#brand, #brandpartner) in creator search cover stored history. For an indexed brand (brandId = its domain, from search_sponsors), search_creators `partneredBrands` combines with other filters and get_sponsor_* take `fields` to fetch only what you need. Content search `partneredBrands` and caption `description` find sponsored posts. On YouTube, get_youtube_sponsorship `detectedBrandNamesByVideo` includes brands not indexed.',
+  '- Creator gender, ethnicity and age have no field; bio wording is the only clue.',
+  'Cost and time',
+  '- A creator search costs 1 credit whatever it filters on, so filtering is free: audience age, country and gender, engagement, growth and sponsors are all filters. `fields` are charged per creator returned: bio and recent posts about 0.1 each; performance about 0.5 per block; audience 2-4 per block; sponsorship 0.5 per brand; contact 15. So a 100-creator page with audience data is hundreds of credits, while filtering on the audience and reading bios costs a few.',
+  '- Content search is priced by window length (default 30 days) and costs more with a `description` filter. Each tool states its credit cost.',
+  '- A search across several signals usually takes 1-2 minutes and 50-150 credits.',
+  'Keeping the user informed',
+  '- Before searching, tell the user your plan in one line. As soon as your first one or two searches with `fields` are back, share a preview of up to 5 clear fits, labelled as a preview, and say you are still checking more.',
 ].join('\n');

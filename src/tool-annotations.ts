@@ -79,6 +79,8 @@ export const TOOL_ANNOTATIONS: Record<string, ToolAnnotations> = {
 
   // cross-platform search
   search_creators_nls: read('Natural-Language Creator Search'),
+  search_creators: read('Search Creators Across Platforms'),
+  find_hashtags: read('Find Hashtags'),
 
   // sponsors / brands
   get_sponsor_information: read('Get Brand/Sponsor Information'),
@@ -86,6 +88,7 @@ export const TOOL_ANNOTATIONS: Record<string, ToolAnnotations> = {
   get_sponsor_performance: read('Get Sponsor Performance'),
   get_sponsor_audience: read('Get Sponsor Audience Demographics'),
   get_sponsor_summary: read('Get Sponsor Cross-Platform Summary'),
+  get_sponsor_history: read('Get Sponsor History'),
   list_sponsors: read('List Indexed Brands'),
   search_sponsors: read('Search Brands/Sponsors'),
   submit_sponsor: submit('Submit Brand/Sponsor for Indexing'),
