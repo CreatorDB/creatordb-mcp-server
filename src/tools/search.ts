@@ -45,6 +45,15 @@ const filterSchema = z.object({
     .describe('Enable fuzzy matching for string fields (e.g. displayName).'),
 });
 
+/**
+ * Day range for performance-history enrichment. The search API takes a JSON number from 1 to 400,
+ * so a numeric string ("90") is accepted and converted.
+ */
+export const pastDayRangeSchema = z
+  .union([z.number(), z.string().regex(/^\d+$/)])
+  .transform((v) => Number(v))
+  .pipe(z.number().int().min(1).max(400));
+
 const searchBodySchema = {
   filters: z
     .array(filterSchema)
@@ -79,7 +88,7 @@ const searchBodySchema = {
       audience: z.array(z.string()).optional(),
       contact: z.array(z.string()).optional(),
       'content-detail': z.record(z.string(), z.number().int().min(0)).optional(),
-      'performance-history': z.object({ pastDayRange: z.string() }).optional(),
+      'performance-history': z.object({ pastDayRange: pastDayRangeSchema }).optional(),
       sponsorship: z.record(z.string(), z.number().int().min(0)).optional(),
     })
     .optional()
@@ -88,7 +97,7 @@ const searchBodySchema = {
         'you pick). Prices per creator: profile fields 0.1 each (bio, niches, country, mainLanguage, hashtags); ' +
         'content-detail 0.1 per post (YouTube recentVideos/recentShorts, Instagram recentImages/recentReels, ' +
         'TikTok recentVideos); performance about 0.5 per block; audience 2-4 per block; sponsorship ' +
-        '{ sponsorList: n } 0.5 per brand (YouTube, Instagram); performance-history { pastDayRange: "90" } 3; ' +
+        '{ sponsorList: n } 0.5 per brand (YouTube, Instagram); performance-history { pastDayRange: 90 } 3; ' +
         'contact 15. An empty array or object requests the whole block at its full price. Filters are free, ' +
         'so put a requirement in `filters` when a filter exists for it (audience age, country and gender, ' +
         'engagement, growth, sponsors) and keep `fields` to what you need to read. A good scan is ' +
